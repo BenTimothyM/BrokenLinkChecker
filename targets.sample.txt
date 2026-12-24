@@ -1,0 +1,4 @@
+# one target per line, scheme optional
+https://example.com
+nneb.is-a.dev
+https://www.wikipedia.org
