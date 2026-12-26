@@ -5,18 +5,27 @@
 # Portfolio : https://nneb.is-a.dev
 # ==========================================================
 
-"""Dual-target reporting: terminal output and optional report file."""
+"""Dual-target reporting: terminal output and findings-only report file."""
 
 import os
-from typing import Optional
+from typing import Dict, Optional
 
 from . import color, config
+
+_SEVERITY_BUCKETS = ("CRITICAL", "HIGH", "MEDIUM", "LOW")
+
+
+def _bucket(risk: str) -> str:
+    if risk == config.RISK_MEDIUM_HIGH:
+        return config.RISK_MEDIUM
+    return risk if risk in _SEVERITY_BUCKETS else config.RISK_LOW
 
 
 class Reporter:
     def __init__(self, output_path: Optional[str] = None) -> None:
         self.output_path = output_path
         self._handle = None
+        self._counts: Dict[str, int] = {level: 0 for level in _SEVERITY_BUCKETS}
 
         if output_path:
             parent = os.path.dirname(os.path.abspath(output_path))
@@ -26,9 +35,14 @@ class Reporter:
 
     # -- plumbing ---------------------------------------------------------
     def emit(self, text: str = "", plain: Optional[str] = None) -> None:
+        """Write to both the terminal and the report file."""
         print(text)
         if self._handle:
             self._handle.write((plain if plain is not None else _strip_ansi(text)) + "\n")
+
+    def term(self, text: str = "") -> None:
+        """Write to the terminal only (never into the report file)."""
+        print(text)
 
     def close(self) -> None:
         if self._handle:
@@ -42,38 +56,44 @@ class Reporter:
         self.emit(render(), config.BANNER)
 
     def progress(self, index: int, total: int, target: str) -> None:
-        self.emit(
-            color.dim(f"[{index}/{total}] ") + "Scanning: " + color.bold(target) + " ...",
-            f"[{index}/{total}] Scanning: {target} ...",
+        self.term(
+            color.dim(f"[{index}/{total}] ") + "Scanning: " + color.bold(target) + " ..."
         )
 
     def target_unreachable(self, target: str, error: str) -> None:
-        self.emit(
-            f"  {color.high('[WARN]')} Target unreachable -> {error}",
-            f"  [WARN] Target unreachable -> {error}",
-        )
+        self.term(f"  {color.high('[WARN]')} Target unreachable -> {error}")
 
     def target_clean(self) -> None:
-        self.emit(
-            color.good("  [INFO] No broken links or expired domains found on this target."),
-            "  [INFO] No broken links or expired domains found on this target.",
+        self.term(
+            color.good("  [INFO] No broken links or expired domains found on this target.")
         )
 
     def issue(self, target: str, issue) -> None:
-        tag = color.risk(f"[{issue.risk}]", issue.risk)
+        risk = _bucket(issue.risk)
+        self._counts[risk] += 1
+        tag = color.risk(f"[{risk}]", risk)
         self.emit(
             f"  {tag} {color.bold(issue.context)}",
-            f"  [{issue.risk}] {issue.context}",
+            f"  [{risk}] {issue.context}",
         )
         self.emit(f"    Source Target : {target}", f"    Source Target : {target}")
         self.emit(f"    External URL  : {issue.url}", f"    External URL  : {issue.url}")
         self.emit(f"    Status        : {issue.detail}", f"    Status        : {issue.detail}")
-        self.emit(f"    Risk Level    : {issue.risk}", f"    Risk Level    : {issue.risk}")
+        self.emit(f"    Risk Level    : {risk}", f"    Risk Level    : {risk}")
         self.emit()
 
-    def summary(self, targets: int, checked: int, issues: int, elapsed: float) -> None:
+    def summary(
+        self,
+        targets: int,
+        checked: int,
+        issues: int,
+        elapsed: float,
+        social_checked: int = 0,
+        social_path: Optional[str] = None,
+        social_count: Optional[int] = None,
+    ) -> None:
         line = "-" * 60
-        self.emit()
+        self.term()
         self.emit(color.bold(line), line)
         self.emit(color.bold("FINAL SUMMARY"), "FINAL SUMMARY")
         self.emit(color.bold(line), line)
@@ -81,7 +101,21 @@ class Reporter:
         self.emit(
             f"External links checked : {checked}", f"External links checked : {checked}"
         )
+        self.emit(
+            f"Social links checked   : {social_checked}",
+            f"Social links checked   : {social_checked}",
+        )
         self.emit(f"Total issues found     : {issues}", f"Total issues found     : {issues}")
+        for level in _SEVERITY_BUCKETS:
+            self.emit(
+                f"  {level:<20} : {self._counts[level]}",
+                f"  {level:<20} : {self._counts[level]}",
+            )
+        if social_path:
+            self.emit(
+                f"Unique social links    : {social_count if social_count is not None else 0}",
+                f"Unique social links    : {social_count if social_count is not None else 0}",
+            )
         if issues == 0:
             self.emit(color.good("Result                 : 0 issues found"), "Result                 : 0 issues found")
         else:
@@ -93,7 +127,9 @@ class Reporter:
         self.emit(color.bold(line), line)
         if self.output_path:
             self.emit(f"Report saved to        : {self.output_path}", f"Report saved to        : {self.output_path}")
-            self.emit()
+        if social_path:
+            self.emit(f"Social links saved to  : {social_path}", f"Social links saved to  : {social_path}")
+        self.emit()
 
 
 def _strip_ansi(text: str) -> str:
