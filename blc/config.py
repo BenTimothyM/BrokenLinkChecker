@@ -33,6 +33,14 @@ RISK_WEIGHTS = {
     RISK_LOW: 1,
 }
 
+# severity buckets accepted by report filtering and the final summary
+REPORT_SEVERITIES = (RISK_CRITICAL, RISK_HIGH, RISK_MEDIUM, RISK_LOW)
+
+# social media link validation defaults
+SOCIAL_RISK = RISK_LOW
+SOCIAL_TIMEOUT = 10.0
+SOCIAL_SCAN_LIMIT = 50   # cap unique social profiles checked per target
+
 # --- tag/attribute extraction map ----------------------------------------
 ATTR_KEYS = ("src", "href", "action", "data", "srcset")
 
