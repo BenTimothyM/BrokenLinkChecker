@@ -12,7 +12,7 @@ import sys
 import time
 from typing import List, Optional
 
-from . import __version__, color, config, scanner
+from . import __version__, color, config, scanner, social
 from .reporter import Reporter
 
 
@@ -27,6 +27,7 @@ def build_parser() -> argparse.ArgumentParser:
             "Examples:\n"
             "  python main.py -u https://example.com\n"
             "  python main.py -l targets.txt -o report.txt\n"
+            "  python main.py -l targets.txt -o report.txt -s social_links.txt\n"
             "  python main.py -l targets.txt --delay 1.0 --timeout 15"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -36,6 +37,12 @@ def build_parser() -> argparse.ArgumentParser:
         "-l", "--list", dest="list_file", help="file with one target per line (sequential bulk scan)"
     )
     parser.add_argument("-o", "--output", help="write the report to this .txt file")
+    parser.add_argument(
+        "-s",
+        "--social-output",
+        dest="social_output",
+        help="save unique social media links to this .txt file",
+    )
     parser.add_argument(
         "--delay",
         type=float,
@@ -116,8 +123,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     session = scanner.build_session(args.timeout)
     total = len(targets)
     checked = 0
+    social_checked = 0
     issues = 0
     scanned = 0
+    social_links_db = []
     started = time.monotonic()
 
     try:
@@ -134,7 +143,9 @@ def main(argv: Optional[List[str]] = None) -> int:
 
             scanned += 1
             checked += result.checked
+            social_checked += result.social_checked
             issues += len(result.issues)
+            social_links_db.extend(result.social_links)
 
             if not result.reachable:
                 reporter.target_unreachable(target, result.error or "unknown error")
@@ -148,7 +159,18 @@ def main(argv: Optional[List[str]] = None) -> int:
                 time.sleep(args.delay)
     finally:
         elapsed = time.monotonic() - started
-        reporter.summary(scanned, checked, issues, elapsed)
+        saved_count = None
+        if args.social_output:
+            saved_count = social.write_unique(args.social_output, social_links_db)
+        reporter.summary(
+            scanned,
+            checked,
+            issues,
+            elapsed,
+            social_checked=social_checked,
+            social_path=args.social_output,
+            social_count=saved_count,
+        )
         reporter.close()
         session.close()
 
